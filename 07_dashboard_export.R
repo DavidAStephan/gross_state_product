@@ -18,11 +18,22 @@ write_ds <- function(rows, name, input) {
 models <- setdiff(unique(out$method), c("baseline_prorata", "baseline_denton"))
 
 gsp <- out |> filter(method %in% models) |> group_by(state, price_basis, method) |> arrange(quarter, .by_group = TRUE) |>
-  mutate(growth = round(100 * (estimate / lag(estimate) - 1), 3)) |> ungroup() |>
+  mutate(growth = round(100 * (estimate / lag(estimate) - 1), 3),
+         growth_yoy = round(100 * (estimate / lag(estimate, 4) - 1), 3)) |> ungroup() |>
   transmute(key = paste(state, price_basis, method, quarter, sep = "|"), state, quarter = as.character(quarter),
-            basis = price_basis, method, estimate = round(estimate, 1), growth,
+            basis = price_basis, method, estimate = round(estimate, 1), growth, growth_yoy,
             lower_90 = round(lower_90, 1), upper_90 = round(upper_90, 1), benchmarked)
 write_ds(gsp, "gsp", "output/quarterly_gsp.csv")
+
+# State final demand (published, seasonally adjusted), for the GSP-versus-SFD chart
+sfd <- read_proc("q_state") |>
+  select(state, date, cvm = sfd_cvm, current = sfd_current) |>
+  pivot_longer(c(cvm, current), names_to = "basis", values_to = "sfd") |>
+  group_by(state, basis) |> arrange(date, .by_group = TRUE) |>
+  mutate(sfd_growth_yoy = round(100 * (sfd / lag(sfd, 4) - 1), 3)) |> ungroup() |>
+  transmute(key = paste(state, basis, date, sep = "|"), state, quarter = as.character(date), basis,
+            sfd = round(sfd, 1), sfd_growth_yoy)
+write_ds(sfd, "sfd", "data/processed/q_state.rds (ABS 5206.0 tables 26-33, state final demand, seasonally adjusted)")
 
 rt <- v$rt_sum |> filter(method != "method_a_prelim") |>
   transmute(key = paste(basis, method, state, sep = "|"), basis, method, state,
